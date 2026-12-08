@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>मेरा फोटो एडिटर</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px 16px; min-height: 100vh;
+      font-family: Arial, sans-serif; color: #20243a;
+      background: linear-gradient(135deg, #eef2ff, #fdf2f8);
+    }
+    .container {
+      width: min(760px, 100%); margin: 0 auto; padding: 24px;
+      background: white; border-radius: 20px;
+      box-shadow: 0 12px 35px rgba(35, 40, 80, .12);
+    }
+    h1 { margin: 0 0 8px; text-align: center; }
+    .intro { text-align: center; color: #60657a; margin: 0 0 24px; }
+    label { display: block; font-weight: 700; margin: 16px 0 8px; }
+    input[type="file"], input[type="text"], input[type="color"] {
+      width: 100%; padding: 12px; border: 1px solid #d7d9e5;
+      border-radius: 10px; background: #fff; font-size: 16px;
+    }
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .preview-wrap {
+      margin-top: 22px; min-height: 220px; padding: 12px;
+      display: grid; place-items: center; border: 2px dashed #c9cce0;
+      border-radius: 14px; background: #fafaff; overflow: hidden;
+    }
+    .canvas-area { position: relative; display: inline-block; max-width: 100%; }
+    #preview { display: none; max-width: 100%; max-height: 60vh; border-radius: 8px; }
+    #overlay {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: 90%; text-align: center; overflow-wrap: anywhere;
+      color: #ffffff; font-size: 30px; font-weight: 800;
+      text-shadow: 2px 2px 5px #000, -1px -1px 3px #000;
+      cursor: move; touch-action: none; user-select: none;
+      white-space: pre-wrap;
+    }
+    .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .action-row button { margin-top: 18px; }
+    #removeBtn { background: #d9485f; }
+    #resetBtn { background: #64748b; }
+    .drag-hint { color: #73778b; font-size: 13px; text-align: center; margin: 10px 0 0; }
+    #placeholder { color: #777b90; text-align: center; }
+    button {
+      margin-top: 18px; padding: 13px 18px; border: 0; border-radius: 10px;
+      background: #5b55db; color: white; font-size: 16px; font-weight: 700;
+      cursor: pointer; width: 100%;
+    }
+    button:hover { background: #4540b8; }
+    .hint { color: #73778b; font-size: 13px; margin-top: 12px; text-align: center; }
+    @media (max-width: 520px) {
+      .container { padding: 18px; }
+      .controls { grid-template-columns: 1fr; gap: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>मेरा फोटो एडिटर</h1>
+    <p class="intro">अपनी फोटो चुनें और उस पर अपना टेक्स्ट लिखें।</p>
+
+    <label for="imageInput">1. फोटो अपलोड करें</label>
+    <input id="imageInput" type="file" accept="image/*">
+
+    <label for="textInput">2. फोटो पर लिखने के लिए टेक्स्ट</label>
+    <input id="textInput" type="text" placeholder="यहाँ अपना टेक्स्ट लिखें...">
+
+    <div class="controls">
+      <div>
+        <label for="textColor">टेक्स्ट का रंग</label>
+        <input id="textColor" type="color" value="#ffffff">
+      </div>
+      <div>
+        <label for="textSize">टेक्स्ट का साइज़</label>
+        <input id="textSize" type="range" min="16" max="64" value="30">
+      </div>
+    </div>
+
+    <div class="preview-wrap">
+      <div id="placeholder">आपकी फोटो का प्रीव्यू यहाँ दिखेगा।</div>
+      <div class="canvas-area">
+        <img id="preview" alt="आपकी चुनी हुई फोटो का प्रीव्यू">
+        <div id="overlay"></div>
+      </div>
+    </div>
+
+    <p class="drag-hint">टेक्स्ट को फोटो पर पकड़कर कहीं भी खींचें और छोड़ें।</p>
+    <div class="action-row">
+      <button id="removeBtn" type="button">फोटो हटाएँ</button>
+      <button id="resetBtn" type="button">टेक्स्ट बीच में करें</button>
+    </div>
+    <button id="downloadBtn" type="button">एडिट की हुई फोटो डाउनलोड करें</button>
+    <p class="hint">आपकी फोटो इसी डिवाइस पर प्रोसेस होती है; कहीं अपलोड नहीं होती।</p>
+  </main>
+
+  <script>
+    const imageInput = document.getElementById('imageInput');
+    const preview = document.getElementById('preview');
+    const placeholder = document.getElementById('placeholder');
+    const textInput = document.getElementById('textInput');
+    const overlay = document.getElementById('overlay');
+    const textColor = document.getElementById('textColor');
+    const textSize = document.getElementById('textSize');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const removeBtn = document.getElementById('removeBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    let currentImageUrl = '';
+    let textX = 50;
+    let textY = 50;
+    let dragging = false;
+
+    imageInput.addEventListener('change', () => {
+      const file = imageInput.files && imageInput.files[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        alert('कृपया कोई फोटो फ़ाइल चुनें।');
+        return;
+      }
+      if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+      currentImageUrl = URL.createObjectURL(file);
+      preview.onload = () => {
+        preview.style.display = 'block';
+        placeholder.style.display = 'none';
+        updateText();
+      };
+      preview.src = currentImageUrl;
+    });
+
+    function placeText() {
+      overlay.style.left = textX + '%';
+      overlay.style.top = textY + '%';
+    }
+
+    function updateText() {
+      overlay.textContent = textInput.value;
+      overlay.style.color = textColor.value;
+      overlay.style.fontSize = textSize.value + 'px';
+    }
+
+    overlay.addEventListener('pointerdown', event => {
+      if (!preview.naturalWidth) return;
+      dragging = true;
+      overlay.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+
+    overlay.addEventListener('pointermove', event => {
+      if (!dragging) return;
+      const rect = preview.getBoundingClientRect();
+      textX = Math.max(5, Math.min(95, ((event.clientX - rect.left) / rect.width) * 100));
+      textY = Math.max(5, Math.min(95, ((event.clientY - rect.top) / rect.height) * 100));
+      placeText();
+    });
+
+    overlay.addEventListener('pointerup', () => { dragging = false; });
+    overlay.addEventListener('pointercancel', () => { dragging = false; });
+
+    removeBtn.addEventListener('click', () => {
+      if (currentImageUrl) URL.revokeObjectURL(currentImageUrl);
+      currentImageUrl = '';
+      preview.removeAttribute('src');
+      preview.style.display = 'none';
+      imageInput.value = '';
+      overlay.textContent = '';
+      placeholder.style.display = 'block';
+    });
+
+    resetBtn.addEventListener('click', () => {
+      textX = 50;
+      textY = 50;
+      placeText();
+    });
+    textInput.addEventListener('input', updateText);
+    textColor.addEventListener('input', updateText);
+    textSize.addEventListener('input', updateText);
+
+    downloadBtn.addEventListener('click', () => {
+      if (!preview.naturalWidth) {
+        alert('पहले अपनी फोटो अपलोड करें।');
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = preview.naturalWidth;
+      canvas.height = preview.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(preview, 0, 0);
+
+      const scale = preview.naturalWidth / preview.clientWidth;
+      const fontSize = Number(textSize.value) * scale;
+      const text = textInput.value;
+      if (text) {
+        ctx.font = `800 ${fontSize}px Arial, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(2, fontSize / 12);
+        ctx.strokeStyle = 'rgba(0,0,0,.8)';
+        ctx.fillStyle = textColor.value;
+        const maxWidth = canvas.width * 0.9;
+        const words = text.split(' ');
+        const lines = [];
+        let line = '';
+        for (const word of words) {
+          const test = line ? line + ' ' + word : word;
+          if (ctx.measureText(test).width > maxWidth && line) {
+            lines.push(line);
+            line = word;
+          } else line = test;
+        }
+        if (line) lines.push(line);
+        const lineHeight = fontSize * 1.2;
+        const startY = canvas.height / 2 - ((lines.length - 1) * lineHeight) / 2;
+        lines.forEach((part, index) => {
+          const y = startY + index * lineHeight;
+          ctx.strokeText(part, canvas.width / 2, y, maxWidth);
+          ctx.fillText(part, canvas.width / 2, y, maxWidth);
+        });
+      }
+      canvas.toBlob(blob => {
+        if (!blob) {
+          alert('फोटो डाउनलोड नहीं हो पाई। दूसरी फोटो आज़माएँ।');
+          return;
+        }
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        link.href = url;
+        link.download = 'meri-edited-photo.png';
+        link.click();
+        URL.revokeObjectURL(url);
+      }, 'image/png');
+    });
+  </script>
+</body>
+</html>
